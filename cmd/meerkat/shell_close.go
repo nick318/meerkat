@@ -37,6 +37,12 @@ func (s *Shell) guardClose(what Close) bool {
 		// the user repeating themselves, not asking something new.
 		return false
 	}
+	// A draft in the value card is staged before the count, so it is
+	// something the question below asks about rather than something the
+	// close takes with it unasked: leaving is not ⎋.
+	if s.peekDraftChanged() {
+		s.dropPeek()
+	}
 	running, open := s.workEndedBy(what)
 	staged := s.stagedEndedBy(what)
 	if len(running) == 0 && len(open) == 0 && len(staged) == 0 {

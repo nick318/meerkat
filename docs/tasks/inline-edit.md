@@ -398,6 +398,19 @@ Each step lands green on its own.
   with the same words.
 - History keeps one row per apply, the statements with their values as
   literals.
+- A right click on a cell of an editable result opens the system's
+  context menu with `Set to NULL` (⌥⌘N). The cursor moves to the cell
+  first; one cell only.
+- A `NOT NULL` column (`EditColumn.NotNull`) takes no NULL: the menu
+  item is greyed with the reason, ⌥⌘N does nothing, a boolean loses its
+  `n` key, and a pasted empty field is the empty string.
+- The value card edits (`cmd/meerkat/shell_edit_card.go`). ⏎ or a double
+  click on a value the cell cuts — several lines, or longer than its
+  lane — opens the card as an editor; ⇧⏎ in the cell's field carries the
+  draft there; ⏎ in a reading card turns it into one. ⌘⏎ keeps, ⎋ puts
+  back and asks once over a changed draft, ⌥⌘N stages NULL. The text
+  area is mygo's `ui.TextAreaBase`. A line past 32,000 characters is
+  read and not edited: a keystroke costs by the line it is in.
 
 ## Later
 

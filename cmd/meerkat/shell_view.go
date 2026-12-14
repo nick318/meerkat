@@ -52,6 +52,7 @@ var (
 	columnFindViewKeys    = ColumnFindKeyBindings()
 	catalogFilterViewKeys = CatalogFilterKeyBindings()
 	peekViewKeys          = PeekKeyBindings()
+	peekEditViewKeys      = PeekEditKeyBindings()
 	confirmViewKeys       = ConfirmKeyBindings()
 	previewViewKeys       = PreviewKeyBindings()
 	editGuardViewKeys     = EditGuardKeyBindings()

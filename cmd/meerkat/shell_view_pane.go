@@ -142,6 +142,7 @@ func (s *Shell) resultBody(c *ui.Context, tabID uint64, colors *theme.ThemeColor
 					OnHit(s.hitHandler(tabID)).
 					Hits(hits).
 					Edit(edit).
+					Menu(s.cellMenu(tab)).
 					Render(c)
 			})
 		})
@@ -194,6 +195,14 @@ func (s *Shell) hitHandler(tabID uint64) resultsgrid.OnHit {
 				cell := hit.Cell
 				askedToPeek = &cell
 			}
+		// The secondary button opens a menu about one cell, so the
+		// cursor goes there first: what the menu acts on is the
+		// cell that is marked, as it is for every key. A press on
+		// the cursor's own cell moves nothing, range included.
+		case resultsgrid.HitMenu:
+			if cursor, ok := marked.selection.Cursor(); !ok || cursor != hit.Cell {
+				marked.selection.Focus(hit.Cell)
+			}
 		// The pointer dragging over the cells is the range
 		// growing, which is what ⇧ with an arrow key does — so
 		// it is the same call.
@@ -222,7 +231,11 @@ func (s *Shell) hitHandler(tabID uint64) resultsgrid.OnHit {
 		if askedToPeek != nil {
 			// After the focus, not before: the card takes the focus
 			// for itself, and ⎋ hands it back to the grid.
-			s.openPeek(*askedToPeek)
+			//
+			// A double click is ⏎: the cursor is on the cell by now,
+			// so a cell that takes an edit opens its editor and any
+			// other opens the card, as the key does.
+			s.editCell()
 		}
 	}
 }

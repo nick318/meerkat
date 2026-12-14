@@ -84,6 +84,8 @@ func readEditTarget(ctx context.Context, conn *pgx.Conn, oid uint32) (*dbclient.
 	rows, err := conn.Query(ctx,
 		"SELECT a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.atttypid, "+
 			generated+", "+identity+", "+
+			// A domain may carry the NOT NULL in place of the column.
+			"a.attnotnull OR t.typnotnull, "+
 			"CASE WHEN t.typtype = 'e' THEN "+
 			"(SELECT array_agg(e.enumlabel::text ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = t.oid) END "+
 			"FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid "+
@@ -97,7 +99,7 @@ func readEditTarget(ctx context.Context, conn *pgx.Conn, oid uint32) (*dbclient.
 		var attnum int16
 		var column dbclient.EditColumn
 		if err := rows.Scan(&attnum, &column.Name, &column.Type, &column.TypeOID,
-			&column.Generated, &column.IdentityAlways, &column.Labels); err != nil {
+			&column.Generated, &column.IdentityAlways, &column.NotNull, &column.Labels); err != nil {
 			return nil, fmt.Errorf("failed to read the table's columns: %w", err)
 		}
 		column.Bool = column.TypeOID == oidBool

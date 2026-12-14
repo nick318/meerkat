@@ -170,6 +170,10 @@ func TestTheTargetCarriesEnumLabelsAndFlags(t *testing.T) {
 	if !byName["slug"].Generated || byName["id"].IdentityAlways {
 		t.Fatal("generated or identity wrong")
 	}
+	// The key and a declared NOT NULL refuse NULL; a plain column takes it.
+	if !byName["id"].NotNull || !byName["email"].NotNull || byName["name"].NotNull {
+		t.Fatal("not-null flag wrong")
+	}
 	if len(target.Key) != 1 || target.Columns[target.Key[0]].Name != "id" {
 		t.Fatalf("key = %v", target.Key)
 	}

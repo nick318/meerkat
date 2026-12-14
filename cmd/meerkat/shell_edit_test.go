@@ -28,7 +28,7 @@ func withEditableResult(s *Shell) *QueryTab {
 			OID: usersOID, Schema: "public", Name: "users", Kind: 'r', Key: []int16{1},
 			Columns: map[int16]dbclient.EditColumn{
 				1: {Name: "id", Type: "bigint"},
-				2: {Name: "email", Type: "text"},
+				2: {Name: "email", Type: "text", NotNull: true},
 				3: {Name: "name", Type: "text"},
 			},
 		},

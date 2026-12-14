@@ -71,7 +71,8 @@ const tick = "✓"
 // caller turns one of these into a change on its [Selection].
 //
 // Go port: the Rust enum with data is this interface with one struct per
-// variant — [HitCell], [HitDrag], [HitPick], [HitPickAll], [HitColumn] —
+// variant — [HitCell], [HitMenu], [HitDrag], [HitPick], [HitPickAll],
+// [HitColumn] —
 // matched with a type switch. Every variant is comparable, so `==` is the
 // derived `PartialEq`.
 type Hit interface {
@@ -86,6 +87,14 @@ type HitCell struct {
 	Cell   Cell
 	Extend bool
 	Peek   bool
+}
+
+// HitMenu is the secondary button going down on a cell, which is about to
+// open the grid's context menu ([Grid.Menu]). The menu speaks for one
+// cell, so the caller puts the cursor there first: what the menu acts on
+// is then the cell that is marked, as it is for every key.
+type HitMenu struct {
+	Cell Cell
 }
 
 // HitDrag says the pointer has moved onto this cell with the button still
@@ -112,6 +121,7 @@ type HitColumn struct {
 
 func (HitCell) isHit()    {}
 func (HitDrag) isHit()    {}
+func (HitMenu) isHit()    {}
 func (HitPick) isHit()    {}
 func (HitPickAll) isHit() {}
 func (HitColumn) isHit()  {}
@@ -342,6 +352,30 @@ func CellText(value dbclient.Value, chars int) string {
 	return out.String()
 }
 
+// ShowsWhole says a cell in lane `column` puts `text` on screen whole: it
+// is one line, and no longer than the lane is wide.
+//
+// It is the question "can this value be edited where it stands". A field
+// over the cell is one line as wide as the lane, so a value the cell cuts
+// is a value the field would show a piece of — and one with a line break
+// in it is a value the field cannot hold at all.
+//
+// The lane's own width is the measure, for every lane alike. The last
+// lane also takes whatever the pane has left, which is known only once
+// the grid is laid out; counting it would make one value edit in two
+// places depending on how wide the window is.
+func (d *GridData) ShowsWhole(column int, text string) bool {
+	if strings.ContainsAny(text, "\n\r") {
+		return false
+	}
+	if column < 0 || column >= len(d.widths) {
+		return true
+	}
+	// laneChars is what the lane shows and one more, so a value that
+	// long already runs past the edge.
+	return utf8.RuneCountInString(text) < laneChars(d.widths[column])
+}
+
 // laneChars is how many characters a lane `width` pixels wide can show,
 // and one more.
 //
@@ -400,6 +434,7 @@ type Grid struct {
 	onHit     OnHit
 	hits      []Cell
 	edit      *EditView
+	menu      func(m *ui.Menu)
 }
 
 // NewGrid is `Grid::new`.
@@ -434,6 +469,15 @@ func (g *Grid) OnHit(onHit OnHit) *Grid {
 // where the walk stands.
 func (g *Grid) Hits(hits []Cell) *Grid {
 	g.hits = hits
+	return g
+}
+
+// Menu gives the cells a context menu, which `build` fills when the
+// secondary button opens it. The grid decides nothing about what is in
+// it: it reports the cell through [HitMenu] and shows what it is handed.
+// Nil is no menu, which is the grid as it was.
+func (g *Grid) Menu(build func(m *ui.Menu)) *Grid {
+	g.menu = build
 	return g
 }
 
@@ -491,6 +535,12 @@ func (g *Grid) Render(c *ui.Context) ui.Element {
 				rows := rowList(c, id, data, state, &marks, hits, firstRow, onHit, edit, contentWidth)
 				if surface != nil {
 					surface.listen(rows)
+				}
+				// On the rows, not on a cell: the list is virtualized,
+				// and it is also what hears the press that says which
+				// cell the menu is about ([HitMenu]).
+				if g.menu != nil {
+					rows.ContextMenu(g.menu)
 				}
 				head.ScrollWith(rows)
 			})
@@ -577,6 +627,14 @@ func (d *dragSurface) listen(rows ui.Element) {
 	rows.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
 		case ui.InputPointerDown:
+			if ev.Button == 1 {
+				// The secondary button: say which cell, and leave the
+				// press unclaimed, so the menu it asks for still opens.
+				if at, ok := pressedCell(ev.X, ev.Y, data, state); ok {
+					onHit(HitMenu{Cell: at})
+				}
+				return false
+			}
 			if ev.Button != 0 {
 				return false
 			}

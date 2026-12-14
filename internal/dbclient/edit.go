@@ -82,6 +82,9 @@ type EditColumn struct {
 	Labels []string
 	// Whether the column is a boolean, which edits with three keys.
 	Bool bool
+	// The column refuses NULL: its own `NOT NULL`, or its domain's. The
+	// server would refuse the apply, so NULL is not offered for it.
+	NotNull bool
 }
 
 // Qualified is the relation's name for a person to read: `schema.name`.

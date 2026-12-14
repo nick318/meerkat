@@ -834,7 +834,8 @@ not the question "how wide should this column be"** — widening a lane to
 two thousand pixels only turns reading into panning. So ⏎ over the
 cursor's cell, or a double click on any cell, opens a card holding the
 value whole: wrapped, scrolling if it is long, ⌘C to copy it, ⏎ or ⎋ to
-close. The lane cap stays where it is; it was only ever wrong as the
+close. On a result that takes an edit the card is ⇧⏎, and ⏎ in it edits
+the value there — see "Editing a result in place". The lane cap stays where it is; it was only ever wrong as the
 *one* way to read a value.
 
 **A cell paints one line, and `results_grid::cell_text` is the cut.** A
@@ -2418,6 +2419,42 @@ rows for deletion, ⌘Z and ⇧⌘Z walk the staged changes, ⌘V pastes CSV.
 **While a cell editor is open the grid's own key table steps aside** —
 the field sits inside the grid, whose bare space and arrows would take
 its keys — and `CellEditorKeyBindings` is dispatched in its place.
+
+**A right click on a cell opens a menu about that cell**, on a result
+that takes an edit: `Set to NULL`, with its key beside it. It is the
+system's menu (`Element.ContextMenu`), hung on the row list.
+`resultsgrid.HitMenu` reports the cell and the shell puts the cursor
+there first, so an item acts on the cursor's cell, as its key does;
+`Shell.cellMenu` fills the menu and is nil on a result that takes no
+edit, which is a grid with no menu. An item that would change nothing —
+a locked cell, or one that is NULL already — is disabled, not hidden.
+
+**A column that refuses NULL is offered none.** `EditColumn.NotNull` is
+the column's `attnotnull` or its domain's `typnotnull`, read with the
+edit target. The server would refuse the apply and roll every other
+change back with it, so the menu item is greyed and says `email is NOT
+NULL` under it, ⌥⌘N does nothing — an open field or card stays open on
+its draft — a boolean takes two keys and not three (`boolKeyFor`), the
+key hints leave NULL out, and a pasted empty field is the empty string
+there. `Shell.setNull` is the one gate for the key and the menu.
+
+**A value the cell cuts is edited in the value card**
+(`shell_edit_card.go`). The field over a cell is one line as wide as its
+lane: it cannot break a line, and a paste into it drops every line
+break. So ⏎ or a double click on a value of several lines, or one longer
+than its lane (`GridData.ShowsWhole`), opens the card as an editor; ⇧⏎
+in the field carries its draft there; and ⏎ in a card that is reading
+turns it into one. The editor is mygo's own `ui.TextAreaBase`, which
+wraps and lays out only the paragraphs in view. **⌘⏎ keeps and ⎋ puts
+back**, because ⏎ is a line break there; ⌥⌘N stages NULL. **⎋ over a
+changed draft asks once** — the first says what the second will do, and
+a keystroke in between disarms it — and a click on the scrim is ⎋.
+**Leaving keeps**: a tab switch, the palette or a close stages a changed
+draft (`Shell.dropPeek`), so every way out then asks about it. The
+card's keys are `PeekEditKeyBindings`, dispatched in place of the
+reading card's, or a bare ⏎ bound around the text area would take its
+line break. A keystroke costs by the **line** the caret is in, so a line
+past `peekEditLineChars` is read and not edited, and the card says so.
 
 **⌘S and ⇧⌘R answer the bar that is up.** The change bar takes the
 transaction bar's place while anything is staged: ⌘S applies, ⇧⌘R

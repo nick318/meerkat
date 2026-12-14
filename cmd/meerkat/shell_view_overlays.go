@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/nick318/meerkat/internal/dbclient"
 	"github.com/nick318/meerkat/internal/theme"
 	"github.com/nick318/meerkat/internal/uikit"
 )
@@ -173,10 +175,18 @@ func (s *Shell) peekOverlay(c *ui.Context, colors *theme.ThemeColors) {
 	if peek == nil {
 		return
 	}
+	if peek.edit != nil {
+		s.peekEditorOverlay(c, colors)
+		return
+	}
 	column, row, value, ok := s.peekValue()
 	if !ok {
 		return
 	}
+	// ⏎ edits a cell that takes an edit and closes the card over one
+	// that does not, and the footer says which.
+	_, takesEdit := s.peekEditTab()
+	editable := takesEdit && cardEdits(value)
 	characters := len([]rune(value))
 	// What is painted is bounded; what ⌘C copies is not.
 	shown := takeChars(value, peekChars)
@@ -330,11 +340,181 @@ func (s *Shell) peekOverlay(c *ui.Context, colors *theme.ThemeColors) {
 				Children(func() {
 					ui.Text(c, hint)
 					ui.Box(c).Grow(1).Basis(0)
-					ui.Text(c, "drag to mark · ⌘A all · ⏎ or ⎋ closes").
+					keys := "drag to mark · ⌘A all · ⏎ or ⎋ closes"
+					switch {
+					case editable:
+						keys = "drag to mark · ⌘A all · ⏎ edits · ⎋ closes"
+					case takesEdit:
+						// See peekEditLineChars.
+						keys = "a line is too long to edit here · ⏎ or ⎋ closes"
+					}
+					ui.Text(c, keys).
 						TextColor(colors.TextFaint.Color())
 				})
 		})
 	})
+}
+
+// peekEditorHeight is the text area's height while the card is an editor.
+// Fixed, not the value's own: a card that grew a line with every ⏎ would
+// move under the caret.
+const peekEditorHeight float32 = peekMaxHeight
+
+// peekEditorOverlay is the value card as an editor: one cell's value in a
+// text area that wraps, over the grid it came from. See
+// shell_edit_card.go for the gestures.
+//
+// The text area is mygo's own. The cell's field and the SQL editor each
+// own a buffer because one measures by a fixed advance and the other
+// paints marks per line; a value is plain text that wraps, which is what
+// `ui.TextArea` is, and it lays out only the paragraphs in view.
+//
+// A click on the scrim is ⎋, so it asks before it throws a changed draft
+// away — unlike the reading card's, where a click outside loses nothing.
+func (s *Shell) peekEditorOverlay(c *ui.Context, colors *theme.ThemeColors) {
+	peek := s.peek
+	edit := peek.edit
+	column, row, _, ok := s.peekValue()
+	if !ok {
+		return
+	}
+	// A keystroke since the first ⎋ is the user carrying on.
+	if edit.armed != nil && !peekDiscardArmed(edit) {
+		edit.armed = nil
+	}
+	changed := edit.text != edit.initial
+	_, wasNull := edit.was.(dbclient.ValueNull)
+
+	scrim := ui.Row(c.Key("peek-scrim")).
+		Absolute().
+		Top(0).
+		Left(0).
+		Fill().
+		Justify(ui.Center).
+		AlignItems(ui.Start).
+		Padding(peekTopMargin, 0, 0, 0)
+	scrim.OnClick(func() { s.cancelPeek() })
+	scrim.Children(func() {
+		// Focusable, so a click on the header leaves the focus inside
+		// the card and its keys still answer.
+		card := ui.Column(c.Key("peek-edit")).
+			Focusable().
+			TabStop(false).
+			Width(peekWidth).
+			Clip().
+			Border(1, colors.BorderStrong.Color()).
+			Radius(10).
+			Background(colors.Elevated.Color())
+		card.OnClick(func() {})
+		overlayShadow(card, colors)
+		// In place of the reading card's table: see PeekEditKeyBindings.
+		if action, ok := uikit.DispatchKeys(card, peekEditViewKeys); ok {
+			s.handleAction(action)
+		}
+
+		card.Children(func() {
+			ui.Row(c).
+				Shrink(0).
+				AlignItems(ui.Center).
+				Gap(10).
+				Padding(13, 15).
+				BorderWidth(0, 0, 1, 0).
+				BorderColor(colors.Border.Color()).
+				Children(func() {
+					ui.Box(c).
+						MinWidth(0).
+						FontSize(theme.SizeEmphasis).
+						FontWeight(600).
+						TextColor(colors.Text.Color()).
+						Children(func() { ui.Text(c, column).SingleLine() })
+					ui.Text(c, peekEditMeta(row, edit)).
+						NoWrap().
+						FontSize(theme.SizeBody).
+						TextColor(colors.TextMuted.Color())
+					ui.Box(c).Grow(1).Basis(0)
+					closer := dialogKeyBadge(c.Key("close-peek"), "esc", colors).Cursor(ui.CursorPointer)
+					if closer.Hovered() {
+						closer.TextColor(colors.Accent.Color())
+					}
+					closer.OnClick(func() { s.cancelPeek() })
+				})
+			// The cell's field, grown: white, with the accent's ring
+			// drawn inside it, so the two editors read as one.
+			ui.Box(c).
+				Shrink(0).
+				Background(colors.Raised.Color()).
+				InsetShadow(0, 0, 0, 2, colors.Accent.Color()).
+				Children(func() {
+					ui.TextAreaBase(c.Key(fmt.Sprintf("peek-editor-%d", edit.serial)), &edit.text).
+						Bind(&edit.focus).
+						FillWidth().
+						Height(peekEditorHeight).
+						Padding(13, 15).
+						Font(theme.MonoFontFamily).
+						FontSize(theme.SizeBody).
+						TextColor(colors.TextBody.Color()).
+						SelectionColor(colors.Selection.Color()).
+						CaretColor(colors.Text.Color())
+				})
+			note, noteInk := peekEditNote(edit, changed, wasNull), colors.TextMuted
+			if peekDiscardArmed(edit) {
+				noteInk = colors.Error
+			}
+			ui.Row(c).
+				Shrink(0).
+				AlignItems(ui.Center).
+				Gap(14).
+				Padding(9, 15).
+				BorderWidth(1, 0, 0, 0).
+				BorderColor(colors.Border.Color()).
+				Background(colors.Panel.Color()).
+				FontSize(theme.SizeBody).
+				TextColor(colors.TextMuted.Color()).
+				Children(func() {
+					ui.Text(c, note).TextColor(noteInk.Color())
+					ui.Box(c).Grow(1).Basis(0)
+					keys := "⌘⏎ keeps · ⎋ puts back · ⌥⌘N NULL"
+					if edit.column.NotNull {
+						// A key that does nothing here is not offered.
+						keys = "⌘⏎ keeps · ⎋ puts back"
+					}
+					ui.Text(c, keys).
+						NoWrap().
+						TextColor(colors.TextFaint.Color())
+				})
+		})
+	})
+}
+
+// peekEditMeta is the editor's line beside the column's name: the row,
+// the column's type and how long the draft is.
+func peekEditMeta(row int, edit *PeekEdit) string {
+	characters := utf8.RuneCountInString(edit.text)
+	count := fmt.Sprintf("%s characters", uikit.FormatCount(uint64(characters)))
+	if characters == 1 {
+		count = "1 character"
+	}
+	if edit.column.Type == "" {
+		return fmt.Sprintf("row %d · %s", row, count)
+	}
+	return fmt.Sprintf("row %d · %s · %s", row, edit.column.Type, count)
+}
+
+// peekEditNote is the editor's footer: what ⎋ is about to do once it has
+// been asked, else what has happened to the value so far. Pure, so the
+// wording is argued with in a test.
+func peekEditNote(edit *PeekEdit, changed, wasNull bool) string {
+	switch {
+	case peekDiscardArmed(edit):
+		return "edited · ⎋ again discards the edit"
+	case changed && wasNull:
+		return "edited · was NULL"
+	case changed:
+		return "edited · not kept yet"
+	case wasNull:
+		return "was NULL · ⌘⏎ keeps an empty string"
+	}
+	return "editing"
 }
 
 // peekSpans cuts the painted text at the mark's two byte offsets, so the

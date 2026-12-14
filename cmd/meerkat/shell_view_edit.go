@@ -367,11 +367,21 @@ func (s *Shell) editingStatus(c *ui.Context, colors *theme.ThemeColors) bool {
 					}
 				})
 			}
+			// A column that refuses NULL is offered none: not the
+			// boolean's third key, and not ⌥⌘N.
 			if ed.column.Bool {
-				ui.Text(c, "t true · f false · n NULL").NoWrap()
+				keys := "t true · f false · n NULL"
+				if ed.column.NotNull {
+					keys = "t true · f false"
+				}
+				ui.Text(c, keys).NoWrap()
 			}
 			ui.Box(c).Grow(1).Basis(0)
-			for _, hint := range [][2]string{{"⏎", "keep"}, {"⎋", "put back"}, {"⇥", "keep, next cell"}, {"⌥⌘N", "NULL"}, {"⇧⏎", "value card"}} {
+			hints := [][2]string{{"⏎", "keep"}, {"⎋", "put back"}, {"⇥", "keep, next cell"}, {"⌥⌘N", "NULL"}, {"⇧⏎", "value card"}}
+			if ed.column.NotNull {
+				hints = [][2]string{{"⏎", "keep"}, {"⎋", "put back"}, {"⇥", "keep, next cell"}, {"⇧⏎", "value card"}}
+			}
+			for _, hint := range hints {
 				ui.Row(c).Shrink(0).Gap(4).Children(func() {
 					ui.Text(c, hint[0]).FontWeight(600).TextColor(colors.TextBody.Color()).NoWrap()
 					ui.Text(c, hint[1]).NoWrap()

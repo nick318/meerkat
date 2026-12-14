@@ -435,7 +435,7 @@ func (s *Shell) openPalette() {
 	// column-find popover or a value peek left open would sit under it
 	// holding keys nobody can see them taking.
 	s.columnFind = nil
-	s.peek = nil
+	s.dropPeek()
 	query := uikit.NewTextField("Search tables and history…").Bare(PaletteInputFontSize)
 	query.Subscribe(s.onPaletteEvent)
 	query.FocusHandle().Focus()
@@ -813,7 +813,7 @@ func (s *Shell) findInTab() {
 	// The strip takes the keys, and one thing takes keys at a time: a
 	// popover or a card left open would sit there holding none.
 	s.columnFind = nil
-	s.peek = nil
+	s.dropPeek()
 	switch tab := s.activeTab().(type) {
 	case *QueryTab:
 		tab.editor.Find()
@@ -845,7 +845,7 @@ func (s *Shell) openResultFind() {
 	// strip would open under. A value card is dropped for the same
 	// reason: it would stay up holding no keys.
 	s.columnFind = nil
-	s.peek = nil
+	s.dropPeek()
 	var query *uikit.TextField
 	if s.resultFind != nil && s.resultFind.tab == tab {
 		query = s.resultFind.query
@@ -1377,7 +1377,7 @@ func (s *Shell) activate(ix int) {
 		s.resultFind = nil
 		s.resultNeedle = find.query.Text()
 	}
-	s.peek = nil
+	s.dropPeek()
 	s.active = ix
 	s.rememberTabs()
 }
@@ -1600,6 +1600,14 @@ func (s *Shell) handleAction(action ShellAction) {
 		if tab, ok := s.activeTab().(*QueryTab); ok {
 			s.keepCellEditor(tab.id, -1)
 		}
+	case ShellEditorToCard:
+		s.editorToCard()
+	case ShellPeekEnter:
+		s.peekEnter()
+	case ShellKeepPeek:
+		s.keepPeek()
+	case ShellCancelPeek:
+		s.cancelPeek()
 	case ShellPickPrev:
 		s.stepPick(false)
 	case ShellPickNext:

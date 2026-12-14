@@ -242,3 +242,33 @@ func TestLanePositionsCountTheGutter(t *testing.T) {
 		t.Fatal("lane 2 want None")
 	}
 }
+
+func TestACellShowsAValueWholeOrItDoesNot(t *testing.T) {
+	long := strings.Repeat("x", 200)
+	data := NewGridData(
+		[]string{"id", "note"},
+		[][]dbclient.Value{{dbclient.ValueInt(1), dbclient.ValueText(long)}},
+	)
+	for text, want := range map[string]bool{
+		"short":        true,
+		"":             true,
+		"two\nlines":   false,
+		"a return\r":   false,
+		long:           false,
+		long[:10]:      true,
+		"trailing\n":   false,
+		"héllo wörld!": true,
+	} {
+		if got := data.ShowsWhole(1, text); got != want {
+			t.Errorf("ShowsWhole(%q) = %v, want %v", text, got, want)
+		}
+	}
+	// The id lane is as wide as its one digit and its header.
+	if data.ShowsWhole(0, long) {
+		t.Error("a narrow lane shows a long value whole")
+	}
+	// A column the result does not have is nothing to cut.
+	if !data.ShowsWhole(9, "anything") {
+		t.Error("a missing lane cut a value")
+	}
+}

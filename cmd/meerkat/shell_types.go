@@ -156,6 +156,11 @@ const (
 	ShellSetNull
 	ShellPasteCells
 	ShellEditorPrev
+	// The value card as an editor: see shell_edit_card.go.
+	ShellEditorToCard
+	ShellPeekEnter
+	ShellKeepPeek
+	ShellCancelPeek
 	ShellPickPrev
 	ShellPickNext
 	ShellPreviewApply
@@ -370,6 +375,10 @@ func EditGridKeyBindings() []uikit.KeyBinding[ShellAction] {
 func CellEditorKeyBindings() []uikit.KeyBinding[ShellAction] {
 	return []uikit.KeyBinding[ShellAction]{
 		uikit.Bind("shift-tab", ShellEditorPrev),
+		// The value card takes what the field holds: a value with more
+		// lines than one, or more of it than the lane shows, is edited
+		// there. ⏎ is the field's own, so ⇧⏎ reaches this table.
+		uikit.Bind("shift-enter", ShellEditorToCard),
 		uikit.Bind("cmd-alt-n", ShellSetNull),
 		uikit.Bind("up", ShellPickPrev),
 		uikit.Bind("down", ShellPickNext),
@@ -398,12 +407,31 @@ func EditGuardKeyBindings() []uikit.KeyBinding[ShellAction] {
 
 // PeekKeyBindings is the PeekKeyContext half of the Rust
 // `peek_key_bindings()`; see PeekGridKeyBindings.
+//
+// ⏎ closes a card over a cell that takes no edit, and turns the card into
+// an editor over one that does — ⏎ in the grid means "edit" there, and it
+// means the same one step in. The handler decides which.
 func PeekKeyBindings() []uikit.KeyBinding[ShellAction] {
 	return []uikit.KeyBinding[ShellAction]{
-		uikit.Bind("enter", ShellClosePeek),
+		uikit.Bind("enter", ShellPeekEnter),
 		uikit.Bind("escape", ShellClosePeek),
 		uikit.Bind("cmd-c", ShellCopyPeek),
 		uikit.Bind("cmd-a", ShellSelectAllPeek),
+	}
+}
+
+// PeekEditKeyBindings are the card's keys while it is an editor. They are
+// dispatched **in place of** PeekKeyBindings: a bare ⏎ bound around the
+// text area would take the key before the area could break a line, and
+// ⌘C and ⌘A are the area's own there.
+//
+// ⌘⏎ keeps, the chord that means "do it" everywhere else, because ⏎ is a
+// line break in a value of several lines.
+func PeekEditKeyBindings() []uikit.KeyBinding[ShellAction] {
+	return []uikit.KeyBinding[ShellAction]{
+		uikit.Bind("cmd-enter", ShellKeepPeek),
+		uikit.Bind("escape", ShellCancelPeek),
+		uikit.Bind("cmd-alt-n", ShellSetNull),
 	}
 }
 
@@ -905,6 +933,9 @@ type Shell struct {
 	resultNeedle string
 	// The cell whose whole value is being read, while the card is up.
 	peek *Peek
+	// How many times the card has opened as an editor: see
+	// [PeekEdit.serial].
+	peekSerial uint64
 	// The close the user is being asked about, while the dialog is up.
 	confirm *Confirm
 	// The question a run asks over staged changes, while it is up.
@@ -1072,6 +1103,40 @@ type Peek struct {
 	// drag is anchored there and every move extends to it, so dragging
 	// backwards marks the same run of text as dragging forwards.
 	anchor *int
+	// The card as an editor, on a cell that takes an edit; nil on a card
+	// that only reads.
+	edit *PeekEdit
+}
+
+// PeekEdit is the value card as an editor: the place a value of several
+// lines, or one longer than its lane, is edited.
+//
+// The cell's own field is one line — it cannot break a line, and a paste
+// into it drops every line break — so a value the cell cuts is edited
+// here instead, in a text area that wraps.
+//
+// **This is the one thing the card holds of a value**: a draft is text
+// nobody else has. Everything else is still read from the result in hand.
+type PeekEdit struct {
+	// The draft. The text area edits it in place.
+	text string
+	// What the cell held when the editor opened, as text: a draft that
+	// reads the same has changed nothing, and ⎋ over it asks nothing.
+	initial string
+	// What the cell held, for the header's "was NULL".
+	was dbclient.Value
+	// The column's name and type, for the header.
+	column dbclient.EditColumn
+	// The text area holds the focus while the editor is up.
+	focus ui.Handle
+	// One per opening, in the text area's key: mygo keeps an input's
+	// undo history under its element, and ⌘Z in a card opened on one
+	// cell must not walk back into the text of another.
+	serial uint64
+	// ⎋ was pressed over a changed draft, and this is the draft it was
+	// pressed over. A second ⎋ on the same text discards it; a
+	// keystroke in between is the user carrying on, and disarms it.
+	armed *string
 }
 
 // StopTask is one "stop this run" request on its way to the server.

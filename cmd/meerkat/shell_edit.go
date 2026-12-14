@@ -219,8 +219,12 @@ func editText(value dbclient.Value) string {
 	return dbclient.FullText(value)
 }
 
-// editCell is ⏎ in the grid: the editor on an editable cell, the value
-// card on any other.
+// editCell is ⏎ in the grid, and a double click: the editor on an
+// editable cell, the value card on any other.
+//
+// The editor is a field over the cell when the cell shows the value
+// whole, and the card when it does not: a value of several lines, or one
+// the lane cuts, has no room in a one-line field (shell_edit_card.go).
 func (s *Shell) editCell() {
 	cell, ok := s.activeCursor()
 	if !ok {
@@ -229,6 +233,14 @@ func (s *Shell) editCell() {
 	tab, rule, ok := s.activeEdit()
 	if !ok || !cellEditable(tab, rule, cell) {
 		s.openPeek(cell)
+		return
+	}
+	if editsInCard(tab, cell) {
+		// A line too long for the card's editor is read instead: the
+		// card says why, and the field would only be slower still.
+		if !s.openCardEditor(tab, rule, cell, nil) {
+			s.openPeek(cell)
+		}
 		return
 	}
 	s.openCellEditor(tab, rule, cell, "", false)
@@ -257,7 +269,7 @@ func (s *Shell) openCellEditor(tab *QueryTab, rule dbclient.Editability, cell re
 	column := rule.Target.Columns[rule.Columns[cell.Column].Attnum]
 	// A boolean edits on three keys, and the key is the whole edit.
 	if column.Bool && replace {
-		if value, ok := boolKey(typed); ok {
+		if value, ok := boolKeyFor(column, typed); ok {
 			s.stageCell(tab, cell, value)
 			return
 		}
@@ -288,6 +300,16 @@ func (s *Shell) openCellEditor(tab *QueryTab, rule dbclient.Editability, cell re
 	if column.Bool && replace {
 		s.cellEditorChanged(tabID)
 	}
+}
+
+// boolKeyFor is boolKey for a column: one that refuses NULL takes two
+// keys, not three.
+func boolKeyFor(column dbclient.EditColumn, text string) (dbclient.Value, bool) {
+	value, ok := boolKey(text)
+	if _, null := value.(dbclient.ValueNull); ok && null && column.NotNull {
+		return nil, false
+	}
+	return value, ok
 }
 
 // boolKey reads the three keys a boolean takes.
@@ -351,7 +373,7 @@ func (s *Shell) cellEditorChanged(tabID uint64) {
 		return
 	}
 	if ed.column.Bool {
-		if value, ok := boolKey(ed.field.Text()); ok && len(strings.TrimSpace(ed.field.Text())) == 1 {
+		if value, ok := boolKeyFor(ed.column, ed.field.Text()); ok && len(strings.TrimSpace(ed.field.Text())) == 1 {
 			tab.edit.cell = nil
 			s.stageCell(tab, ed.cell, value)
 			s.gridFocus.Focus()
@@ -394,7 +416,7 @@ func (s *Shell) keepCellEditor(tabID uint64, move int) {
 		}
 	}
 	if ed.column.Bool {
-		if v, ok := boolKey(text); ok {
+		if v, ok := boolKeyFor(ed.column, text); ok {
 			value = v
 		}
 	}
@@ -473,22 +495,89 @@ func (s *Shell) stageCell(tab *QueryTab, cell resultsgrid.Cell, value dbclient.V
 }
 
 // setNull is ⌥⌘N: NULL into the editor's cell, or the cursor's.
+//
+// A column that refuses NULL takes none: the server would refuse the
+// apply and roll every other change back with it. The key then does
+// nothing, and an editor that is open stays open on what it holds.
 func (s *Shell) setNull() {
+	// The card's editor is an editor too: NULL is staged in place of
+	// the draft, and the card goes, as the field does.
+	if s.peek != nil && s.peek.edit != nil {
+		if !s.peek.edit.column.NotNull && s.stagePeekDraft(dbclient.ValueNull{}) {
+			s.closePeek()
+		}
+		return
+	}
 	tab, rule, ok := s.activeEdit()
 	if !ok {
 		return
 	}
 	if ed := tab.edit.cell; ed != nil {
+		if ed.column.NotNull {
+			return
+		}
 		tab.edit.cell = nil
 		s.stageCell(tab, ed.cell, dbclient.ValueNull{})
 		s.gridFocus.Focus()
 		return
 	}
 	cell, ok := tab.selection.Cursor()
-	if !ok || !cellEditable(tab, rule, cell) {
+	if !ok || !cellEditable(tab, rule, cell) || editColumn(rule, cell).NotNull {
 		return
 	}
 	s.stageCell(tab, cell, dbclient.ValueNull{})
+}
+
+// editColumn is the table column a display cell of an editable result
+// shows. The cell must take an edit: see [cellEditable].
+func editColumn(rule dbclient.Editability, cell resultsgrid.Cell) dbclient.EditColumn {
+	return rule.Target.Columns[rule.Columns[cell.Column].Attnum]
+}
+
+// cellMenu is the grid's context menu on a result that takes an edit; nil
+// on any other, which is a grid with no menu.
+//
+// The secondary button has put the cursor on the cell by the time the
+// menu is built ([resultsgrid.HitMenu]), so every item acts on the
+// cursor's cell — the cell a key would act on. An item names its key,
+// because the menu is where a gesture nobody has found yet is found.
+func (s *Shell) cellMenu(tab Tab) func(m *ui.Menu) {
+	query, ok := tab.(*QueryTab)
+	if !ok || query.edit == nil || !s.editRule(query).OK() {
+		return nil
+	}
+	return func(m *ui.Menu) {
+		takes, why := s.cursorTakesNull()
+		item := m.Item("Set to NULL").Shortcut(ui.Cmd|ui.Alt, ui.KeyN).Disabled(!takes)
+		// A greyed item with no reason reads as a fault; the one reason
+		// the user cannot see on the cell is said under it.
+		if why != "" {
+			item.Subtitle(why)
+		}
+		if item.Chosen() {
+			s.setNull()
+		}
+	}
+}
+
+// cursorTakesNull says ⌥⌘N would change the cursor's cell: it takes an
+// edit, its column takes NULL, and it is not NULL already. `why` is the
+// reason worth saying when it would not — the column's NOT NULL, which
+// nothing on the cell shows.
+func (s *Shell) cursorTakesNull() (takes bool, why string) {
+	tab, rule, ok := s.activeEdit()
+	if !ok {
+		return false, ""
+	}
+	cell, ok := tab.selection.Cursor()
+	if !ok || !cellEditable(tab, rule, cell) {
+		return false, ""
+	}
+	if column := editColumn(rule, cell); column.NotNull {
+		return false, column.Name + " is NOT NULL"
+	}
+	_, null := tab.data.Rows[cell.Row][cell.Column].(dbclient.ValueNull)
+	return !null, ""
 }
 
 // addRow is ⌘I: a row pinned under the header, the editor on its first
@@ -607,9 +696,11 @@ func (s *Shell) pasteCells() {
 			if !cellEditable(tab, rule, cell) {
 				continue
 			}
-			// An empty field is what ⌘C writes for NULL.
+			// An empty field is what ⌘C writes for NULL — and for the
+			// empty string, which is the only one of the two a column
+			// that refuses NULL can have held.
 			var value dbclient.Value = dbclient.ValueText(field)
-			if field == "" {
+			if field == "" && !editColumn(rule, cell).NotNull {
 				value = dbclient.ValueNull{}
 			}
 			s.stageCell(tab, cell, value)
