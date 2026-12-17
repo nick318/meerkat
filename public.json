@@ -1,10 +1,10 @@
 {
-  "version": "0.1.14",
-  "sha": "565c2a3",
+  "version": "0.1.15",
+  "sha": "c4e6e71",
   "assets": {
     "macos-aarch64": {
-      "url": "https://github.com/nick318/meerkat/releases/download/v0.1.14/meerkat-public-aarch64.tar.gz",
-      "sha256": "6b148f061b0e0b513395937e7209522c4aaec092abd70376d213bdff38389042"
+      "url": "https://github.com/nick318/meerkat/releases/download/v0.1.15/meerkat-public-aarch64.tar.gz",
+      "sha256": "cd6a4a3aaa3986b2212508795f4e1324a1022b82ca5b8e15128df0cf07250055"
     }
   }
 }
