@@ -290,3 +290,53 @@ func TestTheShellViewAnswersThePointer(t *testing.T) {
 		t.Errorf("a release away from the run button left it held down")
 	}
 }
+
+// TestAResultLaneIsResizedInTheShell drags a lane's edge in a query tab's
+// result, through the whole view: the handle is the topmost thing under
+// the press, the lane follows the pointer's travel, and the press is not
+// a click on the column's header.
+func TestAResultLaneIsResizedInTheShell(t *testing.T) {
+	if err := uikit.RegisterFonts(); err != nil {
+		t.Fatal(err)
+	}
+	s := newViewTestShell(nil)
+	s.newQuery()
+	tab := withResult(s)
+	tt := ui.NewTester(func(c *ui.Context) { s.View(c) }, 1360, 880)
+	tt.Frame()
+
+	cell, ok := tt.Find("ada@example.com")
+	if !ok {
+		t.Fatal("the result is not on screen")
+	}
+	_, was, _ := tab.data.LaneSpan(1)
+	// The value sits 12px inside its lane, and the header is the row over
+	// the first one.
+	edge := cell.X - 12 + was
+	header := cell.Y + cell.H/2 - resultsgrid.RowHeight/2 - resultsgrid.HeaderHeight/2
+	tt.Press(edge, header)
+	tt.Frame()
+	tt.Move(edge+100, header)
+	tt.Frame()
+	tt.Release(edge+100, header)
+	tt.Frame()
+	_, width, _ := tab.data.LaneSpan(1)
+	if diff := width - (was + 100); diff > 0.01 || diff < -0.01 {
+		t.Fatalf("the lane is %v wide after a 100px drag, want %v", width, was+100)
+	}
+	if _, marked := tab.selection.Cursor(); marked {
+		t.Error("a resize marked a cell")
+	}
+	if _, marked := tab.selection.Rect(); marked {
+		t.Error("a resize marked the column under the handle")
+	}
+	// The value in the next lane moved with the edge.
+	next, ok := tt.Find("Ada Lovelace")
+	if !ok {
+		t.Fatal("the next lane's value is not on screen")
+	}
+	if diff := next.X - (edge + 100 + 12); diff > 0.5 || diff < -0.5 {
+		t.Errorf("the next lane's value is at %v, want %v", next.X, edge+100+12)
+	}
+	writeShellPNG(t, tt, "resized-lane")
+}

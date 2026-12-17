@@ -364,7 +364,7 @@ func (s *Shell) loadPage(tabID uint64, page int) {
 				// `LIMIT 500`, not a statement anyone is tuning.
 				timing := newTiming(elapsed, ran.result.Wire)
 				tab.timing = &timing
-				tab.data = resultsgrid.NewGridData(ran.result.Columns, ran.result.Rows)
+				tab.data = resultsgrid.NewGridData(ran.result.Columns, ran.result.Rows).KeepWidths(tab.data)
 				// A page is the app's own `SELECT`: it returns rows
 				// and changes none, so there is no count to keep.
 				run = Outcome{
@@ -664,7 +664,7 @@ func (s *Shell) runActiveQuery() {
 				tab.truncated = result.Truncated
 				tab.messages = ran.messages
 				tab.statementsRun = ran.ran
-				tab.data = resultsgrid.NewGridData(result.Columns, result.Rows)
+				tab.data = resultsgrid.NewGridData(result.Columns, result.Rows).KeepWidths(tab.data)
 				s.landEditable(tab, result)
 				// A run answers with a different set of rows, and a
 				// selection points at rows by index. Marks from the

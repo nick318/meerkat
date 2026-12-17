@@ -4,7 +4,8 @@
 //
 // Rows are virtualized with `uniform_list`, so a 500-row page costs the
 // same as a 15-row one. Lane widths are measured once from the values
-// themselves; dragging a column to resize it comes later.
+// themselves, and a drag on a lane's edge in the header sets one by hand
+// (resize.go).
 //
 // What is marked lives in [Selection], which the caller owns beside the
 // scroll position: the grid paints a selection and reports where the mouse
@@ -150,6 +151,9 @@ type GridState struct {
 	scroll  uikit.ScrollHandle
 	drag    uikit.DragState
 	pointer pointer
+	// The pane had no size yet and a frame was asked for to learn it; see
+	// [rowList].
+	sizing bool
 }
 
 // pointer is what the pointer is doing to the grid. Neither of these is a
@@ -178,6 +182,8 @@ type pointer struct {
 	// that took the press, which is the list, so the bounds' origin is
 	// already taken off.
 	at ui.Point
+	// A lane's edge is being dragged in the header, if any.
+	resize *laneResize
 }
 
 // Go port: `PointerFrame` carried the view id the hover listener needed
@@ -240,10 +246,15 @@ func (g *GridState) columnsHandle() *uikit.ScrollHandle {
 
 // GridData is one rendered result set, with its lanes already sized.
 // Widths are computed once here rather than on every frame.
+//
+// `widths` is what the lanes are laid out by, and a resize writes into
+// it; `fitted` is what the values measured, kept so a lane can be put
+// back and so a lane sized by hand can be told from one nobody touched.
 type GridData struct {
 	Columns []string
 	Rows    [][]dbclient.Value
 	widths  []float32
+	fitted  []float32
 }
 
 // NewGridData is `GridData::new`.
@@ -253,13 +264,15 @@ func NewGridData(columns []string, rows [][]dbclient.Value) *GridData {
 		Columns: columns,
 		Rows:    rows,
 		widths:  widths,
+		fitted:  slices.Clone(widths),
 	}
 }
 
 // WithRows is the same result with other rows in it, keeping this one's
-// lane widths: an edit typed into a lane must not make it jump.
+// lane widths: an edit typed into a lane must not make it jump. The two
+// share one set of lanes, so a lane resized in either is resized in both.
 func (d *GridData) WithRows(rows [][]dbclient.Value) *GridData {
-	return &GridData{Columns: d.Columns, Rows: rows, widths: d.widths}
+	return &GridData{Columns: d.Columns, Rows: rows, widths: d.widths, fitted: d.fitted}
 }
 
 // EmptyGridData is `GridData::empty`.
@@ -522,7 +535,7 @@ func (g *Grid) Render(c *ui.Context) ui.Element {
 			// character, which only a monospace honours.
 			Font(theme.MonoFontFamily).
 			Children(func() {
-				head := headerRow(c, data, &marks, extent, onHit, edit, colors)
+				head := headerRow(c, data, state, &marks, extent, onHit, edit, colors)
 				// The drag lives on the window, not on a hitbox, so it
 				// goes on working past the edges of the pane. Go port:
 				// it is the list's own pointer capture; see
@@ -874,12 +887,23 @@ func rowList(
 	// The viewport the bars and `reveal` measure against: the list's box
 	// as the last frame laid it out, which is what GPUI's `bounds()` was.
 	state.scroll.Bounds = rows.Bounds()
+	// The frame a grid first shows on has no box to read: the list is laid
+	// out after it is built. The last lane's resize handle sits at the
+	// pane's edge, so it is placed from this width — ask for one frame
+	// more, once, rather than leave it wrong until something else repaints.
+	if state.scroll.Bounds.W > 0 {
+		state.sizing = false
+	} else if !state.sizing {
+		state.sizing = true
+		c.Invalidate()
+	}
 	return rows
 }
 
 func headerRow(
 	c *ui.Context,
 	data *GridData,
+	state *GridState,
 	marks *Selection,
 	extent Extent,
 	onHit OnHit,
@@ -1004,6 +1028,9 @@ func headerRow(
 				}
 			}
 		}
+		// After the lanes, so a handle is what a press on an edge lands
+		// on, not the header cell under it.
+		resizeHandles(c, data, state, colors)
 	})
 	return row
 }

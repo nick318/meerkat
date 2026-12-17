@@ -907,6 +907,45 @@ card's own context and means something narrower than the grid's: **what
 is marked, or this value whole when nothing is**, written bare — a value
 read on its own is not a row, so none of CSV's quoting applies to it.
 
+### Resizing a lane
+
+**A lane's right edge in the header is a handle, and a drag on it sets
+the lane's width.** The measure and its cap are right for a result nobody
+has looked at yet; once the user knows which column they are reading, the
+width is theirs — past `maxColumnWidth` as well as under the measure,
+between `minResizeWidth` and `maxResizeWidth`. `resultsgrid/resize.go`
+holds it, and `draggedWidth` is the whole drag policy: the pointer's
+travel from the press, as the pane dividers have it.
+
+**The width is one value and everything reads it.** `GridData.widths` is
+what the header and the rows lay out by, what `cellChars` cuts a value
+to, what `ShowsWhole` answers from and what `columnAt` works the
+pointer's cell out from — so a wider lane paints more of its value, and a
+value it now shows whole edits in the cell rather than in the card.
+`WithRows` shares the slice, so the result under staged edits and the one
+on screen are one set of lanes.
+
+The handle is the pane divider's: a 7px hitbox straddling the hairline,
+painting nothing until hovered or dragged, the resize cursor naming the
+gesture, and **a double click puts the lane back to its measure**
+(`GridData.fitted`). It takes the press, so a resize is never also a
+click on the header under it, which would mark the column. An absolute
+child of a `ScrollWith` element does not travel with the scroller, so
+each handle is placed where its edge is on screen, and the drag reads the
+pointer in the header's own frame — the handle moves with the edge it
+resizes, and a position relative to it would chase itself.
+
+**The last lane takes the slack**, so its edge is the pane's and its drag
+starts from the width painted (`laidWidth`), not from the floor under it.
+Dragged narrower than the slack it still fills the pane.
+
+**A width outlives the rows it was set over.** A re-run or a page turn
+answers with new rows, and `GridData.KeepWidths` carries the lanes sized
+by hand — the ones whose width is not their measure — when the new result
+has the same columns in the same order. A lane nobody touched is measured
+again. Widths are not written down: a new tab, or a result with other
+columns, opens on the measure.
+
 The status strip lists the keys a result answers to, as the comp's footer
 does. It is the only place ⏎ and ⌘J are written down, and a gesture
 nothing on screen names is a gesture nobody finds.
